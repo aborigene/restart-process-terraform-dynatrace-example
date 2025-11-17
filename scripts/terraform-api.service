@@ -1,0 +1,18 @@
+[Unit]
+Description=Terraform Restart API Service
+After=network.target
+
+[Service]
+Type=simple
+User=terraform
+Group=terraform
+WorkingDirectory=/opt/terraform-restart
+Environment="TERRAFORM_DIR=/path/to/terraform"
+Environment="AUTH_TOKEN=your-secret-token-here"
+Environment="PORT=8080"
+ExecStart=/usr/bin/python3 /opt/terraform-restart/terraform-api.py
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

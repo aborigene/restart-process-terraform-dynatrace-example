@@ -1,0 +1,114 @@
+{
+  "title": "Restart EC2 Process via HCP Terraform",
+  "description": "Automatically restart a down process on EC2 using HCP Terraform when Dynatrace detects an issue",
+  "tasks": {
+    "check_problem": {
+      "name": "check_problem",
+      "description": "Extract problem details from Davis event",
+      "action": "dynatrace.automations:run-javascript",
+      "input": {
+        "script": "import { execution } from '@dynatrace-sdk/automation-utils';\n\nexport default async function ({ execution_id }) {\n  const ex = await execution(execution_id);\n  const problem = ex.params.event;\n  \n  console.log('Problem ID:', problem.id);\n  console.log('Problem Title:', problem.title);\n  console.log('Severity:', problem.severity);\n  console.log('Affected Entities:', problem.affectedEntities);\n  \n  return {\n    problemId: problem.id,\n    problemTitle: problem.title,\n    severity: problem.severity,\n    affectedEntities: problem.affectedEntities\n  };\n}"
+      },
+      "position": {
+        "x": 0,
+        "y": 1
+      },
+      "predecessors": []
+    },
+    "trigger_hcp_terraform": {
+      "name": "trigger_hcp_terraform",
+      "description": "Trigger HCP Terraform run via API",
+      "action": "dynatrace.automations:http-function",
+      "input": {
+        "url": "https://app.terraform.io/api/v2/runs",
+        "method": "POST",
+        "headers": {
+          "Authorization": "Bearer YOUR_HCP_TERRAFORM_TOKEN_HERE",
+          "Content-Type": "application/vnd.api+json"
+        },
+        "body": "{\n  \"data\": {\n    \"attributes\": {\n      \"message\": \"Dynatrace Problem: {{ result('check_problem').problemTitle }} ({{ result('check_problem').problemId }})\",\n      \"auto-apply\": true\n    },\n    \"type\": \"runs\",\n    \"relationships\": {\n      \"workspace\": {\n        \"data\": {\n          \"type\": \"workspaces\",\n          \"id\": \"ws-xxxxxxxxxxxxx\"\n        }\n      }\n    }\n  }\n}"
+      },
+      "position": {
+        "x": 0,
+        "y": 2
+      },
+      "predecessors": [
+        "check_problem"
+      ]
+    },
+    "parse_terraform_response": {
+      "name": "parse_terraform_response",
+      "description": "Extract run ID and URL from HCP Terraform response",
+      "action": "dynatrace.automations:run-javascript",
+      "input": {
+        "script": "export default async function ({ execution_id }) {\n  const terraformResponse = result('trigger_hcp_terraform');\n  \n  // Parse the HCP Terraform API response\n  const runId = terraformResponse.data?.id || 'unknown';\n  const runUrl = `https://app.terraform.io/app/YOUR_ORG/workspaces/ec2-process-restart/runs/${runId}`;\n  const status = terraformResponse.data?.attributes?.status || 'pending';\n  \n  console.log('Terraform Run ID:', runId);\n  console.log('Run URL:', runUrl);\n  console.log('Status:', status);\n  \n  return {\n    runId: runId,\n    runUrl: runUrl,\n    status: status\n  };\n}"
+      },
+      "position": {
+        "x": 0,
+        "y": 3
+      },
+      "predecessors": [
+        "trigger_hcp_terraform"
+      ]
+    },
+    "wait_for_completion": {
+      "name": "wait_for_completion",
+      "description": "Wait 30 seconds for Terraform run to complete",
+      "action": "dynatrace.automations:run-javascript",
+      "input": {
+        "script": "export default async function () {\n  // Wait 30 seconds\n  await new Promise(resolve => setTimeout(resolve, 30000));\n  return { waited: '30 seconds' };\n}"
+      },
+      "position": {
+        "x": 0,
+        "y": 4
+      },
+      "predecessors": [
+        "parse_terraform_response"
+      ]
+    },
+    "check_run_status": {
+      "name": "check_run_status",
+      "description": "Check the status of the Terraform run",
+      "action": "dynatrace.automations:http-function",
+      "input": {
+        "url": "https://app.terraform.io/api/v2/runs/{{ result('parse_terraform_response').runId }}",
+        "method": "GET",
+        "headers": {
+          "Authorization": "Bearer YOUR_HCP_TERRAFORM_TOKEN_HERE",
+          "Content-Type": "application/vnd.api+json"
+        }
+      },
+      "position": {
+        "x": 0,
+        "y": 5
+      },
+      "predecessors": [
+        "wait_for_completion"
+      ]
+    },
+    "send_notification": {
+      "name": "send_notification",
+      "description": "Send Slack notification with restart status",
+      "action": "dynatrace.slack:slack-send-message",
+      "input": {
+        "channel": "C0XXXXXXXXX",
+        "message": "🔄 *EC2 Process Restart Triggered via HCP Terraform*\n\n*Problem Details:*\n• Title: {{ result('check_problem').problemTitle }}\n• ID: {{ result('check_problem').problemId }}\n• Severity: {{ result('check_problem').severity }}\n\n*Terraform Run:*\n• Run ID: {{ result('parse_terraform_response').runId }}\n• Status: {{ result('check_run_status').data.attributes.status }}\n• View Run: {{ result('parse_terraform_response').runUrl }}\n\n*Timestamp:* {{ \"now\" | datetime_format }}",
+        "connection": "your-slack-connection"
+      },
+      "position": {
+        "x": 0,
+        "y": 6
+      },
+      "predecessors": [
+        "check_run_status"
+      ]
+    }
+  },
+  "trigger": {
+    "type": "davis-problem",
+    "config": {
+      "problemQuery": "status(\"OPEN\") AND entityTags(\"restart:terraform\")"
+    }
+  },
+  "schemaVersion": "3"
+}

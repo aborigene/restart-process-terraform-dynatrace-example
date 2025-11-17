@@ -1,0 +1,63 @@
+{
+  "title": "Restart EC2 Process via Terraform",
+  "description": "Automatically restart a down process on EC2 using Terraform when Dynatrace detects an issue",
+  "tasks": {
+    "check_problem": {
+      "name": "check_problem",
+      "description": "Check the problem details",
+      "action": "dynatrace.automations:run-javascript",
+      "input": {
+        "script": "import { execution } from '@dynatrace-sdk/automation-utils';\n\nexport default async function ({ execution_id }) {\n  const ex = await execution(execution_id);\n  const problem = ex.params.event;\n  \n  console.log('Problem ID:', problem.id);\n  console.log('Problem Title:', problem.title);\n  console.log('Affected Entities:', problem.affectedEntities);\n  \n  return {\n    problemId: problem.id,\n    problemTitle: problem.title,\n    affectedEntities: problem.affectedEntities\n  };\n}"
+      },
+      "position": {
+        "x": 0,
+        "y": 1
+      },
+      "predecessors": []
+    },
+    "trigger_terraform_restart": {
+      "name": "trigger_terraform_restart",
+      "description": "Call API to trigger Terraform restart",
+      "action": "dynatrace.automations:http-function",
+      "input": {
+        "url": "https://your-server.com:8080/restart-process",
+        "method": "POST",
+        "headers": {
+          "Authorization": "Bearer your-secret-token-here",
+          "Content-Type": "application/json"
+        },
+        "body": "{\"problem_id\": \"{{ result('check_problem').problemId }}\", \"triggered_by\": \"dynatrace_workflow\"}"
+      },
+      "position": {
+        "x": 0,
+        "y": 2
+      },
+      "predecessors": [
+        "check_problem"
+      ]
+    },
+    "send_notification": {
+      "name": "send_notification",
+      "description": "Send notification about the restart",
+      "action": "dynatrace.slack:slack-send-message",
+      "input": {
+        "channel": "C0XXXXXXXXX",
+        "message": "🔄 *Process Restart Initiated*\n\n*Problem:* {{ result('check_problem').problemTitle }}\n*Problem ID:* {{ result('check_problem').problemId }}\n*Action:* Terraform restart triggered\n*Status:* {{ result('trigger_terraform_restart').status }}\n*Timestamp:* {{ result('trigger_terraform_restart').timestamp }}",
+        "connection": "your-slack-connection"
+      },
+      "position": {
+        "x": 0,
+        "y": 3
+      },
+      "predecessors": [
+        "trigger_terraform_restart"
+      ]
+    }
+  },
+  "trigger": {
+    "type": "davis-problem",
+    "config": {
+      "problemQuery": "status(\"OPEN\") AND entityTags(\"restart:terraform\")"
+    }
+  }
+}

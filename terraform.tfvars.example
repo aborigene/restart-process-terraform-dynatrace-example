@@ -1,0 +1,6 @@
+# Copy this file to terraform.tfvars and fill in your values
+aws_region             = "us-east-1"
+ec2_instance_ip        = "1.2.3.4"  # Replace with your EC2 instance IP
+ssh_user               = "ec2-user"  # Or ubuntu, admin, etc.
+ssh_private_key_path   = "~/.ssh/your-key.pem"
+process_name           = "your-service-name"  # e.g., "nginx", "apache2", "myapp"
